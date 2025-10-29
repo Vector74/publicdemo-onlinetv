@@ -17,17 +17,15 @@ class OnlineTVChannelList extends StatefulWidget {
 class _OnlineTVChannelListState extends State<OnlineTVChannelList>
     with TickerProviderStateMixin {
   late String _token;
-  late bool isLoad = true;
-  late OTVGetChanelListResponse getChanelListResponse;
+  late Future<OTVGetChanelListResponse> _loadChannelsFuture;
   late OTVGetHisResponse otvGetHisResponse;
   late String _url = '';
 
   @override
   void initState() {
-    _token = widget.token;
-
     super.initState();
-    loadData();
+    _token = widget.token;
+    _loadChannelsFuture = loadData();
   }
 
 
@@ -39,17 +37,8 @@ class _OnlineTVChannelListState extends State<OnlineTVChannelList>
     }));
   }
 
-  void loadData() async {
-    try {
-      await OTVGetChanelListHelper().getData(_token).then((value) async {
-        getChanelListResponse = value;
-        setState(() {
-          isLoad = false;
-        });
-      });
-    } catch (e) {
-      errorDialog( e.toString().substring(11));
-    }
+  Future<OTVGetChanelListResponse> loadData() async {
+    return OTVGetChanelListHelper().getData(_token);
   }
 
   void getHLS(String token, String channelid) async {
@@ -57,7 +46,6 @@ class _OnlineTVChannelListState extends State<OnlineTVChannelList>
       await OTVGetHisHelper().getData(token, channelid).then((value) async {
         setState(() {
           _url = value.hls;
-          isLoad = false;
         });
       });
     } catch (e) {
@@ -65,40 +53,59 @@ class _OnlineTVChannelListState extends State<OnlineTVChannelList>
     }
   }
 
-  void _toggle(int index) {
-    getHLS(_token, getChanelListResponse.channels![index].id);
+  void _toggle(OTVGetChanelListResponse response, int index) {
+    getHLS(_token, response.channels![index].id);
   }
 
   @override
   Widget build(BuildContext context) {
     return CtrlScaffold(
-        body: isLoad
-            ?
-            const Center(child: Text('Adatok betöltése...'))
-            : Row(
-                children: <Widget>[
-                  MainCard(
-                    width: 200,
-                    height: double.infinity,
-                    color: Theme.of(context).colorScheme.primary,
-                    child: getChanelListResponse.channels!.isNotEmpty
-                        ? ListView.builder(
-                            itemCount: getChanelListResponse.channels?.length,
-                            itemBuilder: (_, int index) {
-                              return ListTile(
-                                  onTap: () => _toggle(index),
-                                  trailing: const SizedBox.shrink(),
-                                  title: Text(getChanelListResponse
-                                      .channels![index].name));
-                            })
-                        : const Text('Üres a csatonalista!'),
-                  ),
-                  Expanded(
-                    child: _url.isEmpty
-                        ? const Text('')
-                        : OnlineTVPlayer(url: _url),
-                  ),
-                ],
-              ));
+      body: FutureBuilder<OTVGetChanelListResponse>(
+        future: _loadChannelsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: Text('Adatok betöltése...'));
+          } else if (snapshot.hasError) {
+            // A hibaüzenetet közvetlenül itt is meg lehetne jeleníteni,
+            // ahelyett, hogy egy új oldalra navigálnánk.
+            // Például: return Center(child: Text('Hiba: ${snapshot.error}'));
+            // A jelenlegi errorDialog megvalósításod miatt itt egy üres
+            // Containert adok vissza, miután a dialógus elindult.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                errorDialog(snapshot.error.toString().substring(11));
+              }
+            });
+            return const SizedBox.shrink();
+          } else if (snapshot.hasData) {
+            final getChanelListResponse = snapshot.data!;
+            return Row(
+              children: <Widget>[
+                MainCard(
+                  width: 200,
+                  height: double.infinity,
+                  color: Theme.of(context).colorScheme.primary,
+                  child: getChanelListResponse.channels != null &&
+                          getChanelListResponse.channels!.isNotEmpty
+                      ? ListView.builder(
+                          itemCount: getChanelListResponse.channels?.length,
+                          itemBuilder: (_, int index) {
+                            return ListTile(
+                                onTap: () => _toggle(getChanelListResponse, index),
+                                trailing: const SizedBox.shrink(),
+                                title: Text(getChanelListResponse.channels![index].name));
+                          })
+                      : const Text('Üres a csatornalista!'),
+                ),
+                Expanded(
+                  child: _url.isEmpty ? const Center(child: Text('Válassz egy csatornát!')) : OnlineTVPlayer(url: _url),
+                ),
+              ],
+            );
+          }
+          return const Center(child: Text('Ismeretlen állapot'));
+        },
+      ),
+    );
   }
 }

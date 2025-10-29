@@ -15,6 +15,7 @@ class OnlineTV extends StatefulWidget {
 
 class _OnlineTVState extends State<OnlineTV> {
   late String _token = '';
+  bool _isLoading = true;
   
   void errorDialog(String message) {
     Navigator.push(context, MaterialPageRoute(builder: (context) {
@@ -26,13 +27,22 @@ class _OnlineTVState extends State<OnlineTV> {
 
   void tryLogin(String name, String password) async {
     try {
-      await OTVLoginHelper().getData(name,password).then((value) async {
+      final value = await OTVLoginHelper().getData(name, password);
+      if (mounted) {
         setState(() {
-          _token = value.newtoken;        
+          _token = value.newtoken;
         });
-      });
+      }
     } catch (e) {
-      errorDialog( e.toString().substring(11));
+      if (mounted) {
+        errorDialog(e.toString().substring(11));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
  
@@ -47,6 +57,8 @@ class _OnlineTVState extends State<OnlineTV> {
 
   @override
   Widget build(BuildContext context) {
-    return OnlineTVChannelList(token: _token);
+    return _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : OnlineTVChannelList(token: _token);
   }
 }
